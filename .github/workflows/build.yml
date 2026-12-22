@@ -1,4 +1,4 @@
-concurrency: name: BusinessSathi Android CI
+name: BusinessSathi Android CI
 
 on:
   push:
@@ -20,6 +20,8 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      HAS_KEYSTORE: ${{ secrets.BS_KEYSTORE_BASE64 != '' }}
 
     steps:
       - name: Checkout repository
@@ -57,7 +59,7 @@ jobs:
         run: gradle lintDebug --stacktrace
 
       - name: Decode Release Keystore (if configured)
-        if: ${{ secrets.BS_KEYSTORE_BASE64 != '' }}
+        if: ${{ env.HAS_KEYSTORE == 'true' }}
         run: |
           echo "${{ secrets.BS_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "BS_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
