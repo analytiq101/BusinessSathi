@@ -36,23 +36,15 @@ jobs:
 
           mkdir -p /tmp/businesssathi-source
 
-          if [ -f "$GITHUB_WORKSPACE/BusinessSathi-source-ready.zip" ]; then
-            unzip -oq "$GITHUB_WORKSPACE/BusinessSathi-source-ready.zip" \
+          if [ -f BusinessSathi-source-ready.zip ]; then
+            unzip -oq BusinessSathi-source-ready.zip \
               -d /tmp/businesssathi-source
-            echo "Source ZIP extracted."
-          else
-            echo "Source ZIP not found. Checking repository."
           fi
 
-      - name: Find actual Android project
+      - name: Find Android project
         shell: bash
         run: |
           set -euo pipefail
-
-          echo "Repository:"
-          pwd
-
-          echo "Searching repository and extracted ZIP..."
 
           PROJECT_DIR=""
 
@@ -69,51 +61,52 @@ jobs:
               -type d \( -name .git -o -name .gradle \) -prune \
               -o -type f \
               \( -name settings.gradle.kts -o \
-                 -name settings.gradle \) \
-              -print0
+                 -name settings.gradle \) -print0
           )
 
           if [ -z "$PROJECT_DIR" ]; then
-            echo "::error::Android Gradle project not found."
-            echo "Repository files:"
-            find "$GITHUB_WORKSPACE" -maxdepth 6 -type f | head -200
-            echo "ZIP files:"
-            find /tmp/businesssathi-source -maxdepth 8 -type f | head -200
+            echo "::error::Android project not found."
+            find "$GITHUB_WORKSPACE" /tmp/businesssathi-source \
+              -maxdepth 6 -type f | head -200
             exit 1
           fi
 
-          echo "Android project found: $PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Project files:"
-          ls -la "$PROJECT_DIR"
+          echo "Found project: $PROJECT_DIR"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Accept Android SDK licenses
+      - name: Accept SDK licenses
         shell: bash
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses || true
 
-      - name: Prepare Gradle
+      - name: Install Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
 
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Prepare Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
           cd "$PROJECT_DIR"
 
           if [ -f gradlew ]; then
             chmod +x gradlew
-            echo "Gradle wrapper found."
           else
-            echo "Gradle wrapper missing. Installing Gradle."
-            echo "GRADLE_FALLBACK=true" >> "$GITHUB_ENV"
+            echo "Gradle wrapper missing."
           fi
 
       - name: Set up fallback Gradle
-        if: env.GRADLE_FALLBACK == 'true'
+        if: ${{ !hashFiles('**/gradlew') }}
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -122,23 +115,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           cd "$PROJECT_DIR"
 
           SCRIPT="$(find . -type f \
             -name fetch_sherpa_onnx.sh \
-            -not -path './.git/*' \
             -print -quit)"
 
           if [ -n "$SCRIPT" ]; then
-            echo "Running $SCRIPT"
             bash "$SCRIPT"
           else
             echo "::warning::Sherpa ONNX fetch script not found."
             find . -iname '*sherpa*' -print || true
           fi
 
-      - name: Run unit tests
+      - name: Run tests
         shell: bash
         run: |
           set -euo pipefail
@@ -150,7 +140,7 @@ jobs:
             gradle test --no-daemon
           fi
 
-      - name: Build debug APK
+      - name: Build APK
         shell: bash
         run: |
           set -euo pipefail
@@ -170,16 +160,16 @@ jobs:
           APK_DIR="$PROJECT_DIR/app/build/outputs/apk"
 
           if [ ! -d "$APK_DIR" ]; then
-            echo "::error::APK output directory not found."
+            echo "::error::APK output directory missing."
             exit 1
           fi
 
           find "$APK_DIR" -type f -name '*.apk' -print
 
-          if ! find "$APK_DIR" -type f -name '*.apk' | grep -q .; then
+          find "$APK_DIR" -type f -name '*.apk' | grep -q . || {
             echo "::error::No APK generated."
             exit 1
-          fi
+          }
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
