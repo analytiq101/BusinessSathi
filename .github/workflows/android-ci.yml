@@ -1,3 +1,4 @@
+
 name: BusinessSathi Android CI
 
 on:
@@ -65,46 +66,32 @@ jobs:
 
           if [ -z "$PROJECT_DIR" ]; then
             echo "::error::Android project not found."
-
             find "$GITHUB_WORKSPACE" /tmp/businesssathi-source \
               -maxdepth 7 -type f | head -200
-
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-          echo "Android project found: $PROJECT_DIR"
-          ls -la "$PROJECT_DIR"
-
-      # IMPORTANT: v4 and explicit packages prevent
-      # installation of the obsolete Android SDK tools package.
+          echo "Android project: $PROJECT_DIR"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
 
-      - name: Prepare Gradle
+      - name: Set up Gradle 9.4.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+
+      - name: Verify build environment
         shell: bash
         run: |
           set -euo pipefail
 
-          cd "$PROJECT_DIR"
-
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            echo "Gradle wrapper found."
-          else
-            echo "Gradle wrapper missing."
-            echo "GRADLE_FALLBACK=true" >> "$GITHUB_ENV"
-          fi
-
-      - name: Set up fallback Gradle
-        if: env.GRADLE_FALLBACK == 'true'
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+          java -version
+          gradle --version
+          sdkmanager --list_installed
 
       - name: Fetch Sherpa ONNX
         shell: bash
@@ -130,27 +117,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           cd "$PROJECT_DIR"
-
-          if [ -f gradlew ]; then
-            ./gradlew test --no-daemon
-          else
-            gradle test --no-daemon
-          fi
+          gradle test --no-daemon
 
       - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
-
           cd "$PROJECT_DIR"
-
-          if [ -f gradlew ]; then
-            ./gradlew assembleDebug --no-daemon
-          else
-            gradle assembleDebug --no-daemon
-          fi
+          gradle assembleDebug --no-daemon
 
       - name: Verify APK
         shell: bash
@@ -160,7 +135,7 @@ jobs:
           APK_DIR="$PROJECT_DIR/app/build/outputs/apk"
 
           if [ ! -d "$APK_DIR" ]; then
-            echo "::error::APK directory not found."
+            echo "::error::APK output directory missing."
             exit 1
           fi
 
