@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Fetches official Sherpa-ONNX Android AAR + quantized multilingual Whisper INT8 model
+# for 100% offline Hindi/Indian-language voice recognition inside BusinessSathi.
+#
+# Usage:
+#   ./scripts/fetch_sherpa_onnx.sh
+#   SHERPA_VERSION=v1.12.1 MODEL_PRESET=whisper-tiny ./scripts/fetch_sherpa_onnx.sh
+#   MODEL_PRESET=whisper-base ./scripts/fetch_sherpa_onnx.sh
+#
+# Optional integrity verification (recommended for release builds):
+#   AAR_SHA256=<expected_sha256> MODEL_SHA256=<expected_sha256> ./scripts/fetch_sherpa_onnx.sh
+
+set -euo pipefail
+
+SHERPA_VERSION="${SHERPA_VERSION:-v1.12.1}"
+MODEL_PRESET="${MODEL_PRESET:-whisper-small}"
+AAR_DIR="app/libs"
+ASSET_DIR="app/src/main/assets/sherpa-onnx"
+TMP_DIR="$(mktemp -d)"
+
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+mkdir -p "$AAR_DIR" "$ASSET_DIR"
+
+VER_NO_V="${SHERPA_VERSION#v}"
+AAR_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/${SHERPA_VERSION}/sherpa-onnx-${VER_NO_V}.aar"
+AAR_OUT="${AAR_DIR}/sherpa-onnx-${VER_NO_V}.aar"
+
+echo "[1/4] Downloading Sherpa-ONNX AAR (${SHERPA_VERSION})..."
+curl -fL --retry 3 -o "$AAR_OUT" "$AAR_URL"
+
+if [[ -n "${AAR_SHA256:-}" ]]; then
+  echo "${AAR_SHA256}  ${AAR_OUT}" | sha256sum -c -
+fi
+
+case "$MODEL_PRESET" in
+  whisper-tiny)
+    ARCHIVE_NAME="sherpa-onnx-whisper-tiny.tar.bz2"
+    EXTRACT_FOLDER="sherpa-onnx-whisper-tiny"
+    ENC="tiny-encoder.int8.onnx"
+    DEC="tiny-decoder.int8.onnx"
+    TOK="tiny-tokens.txt"
+    ;;
+  whisper-base)
+    ARCHIVE_NAME="sherpa-onnx-whisper-base.tar.bz2"
+    EXTRACT_FOLDER="sherpa-onnx-whisper-base"
+    ENC="base-encoder.int8.onnx"
+    DEC="base-decoder.int8.onnx"
+    TOK="base-tokens.txt"
+    ;;
+  whisper-small)
+    ARCHIVE_NAME="sherpa-onnx-whisper-small.tar.bz2"
+    EXTRACT_FOLDER="sherpa-onnx-whisper-small"
+    ENC="small-encoder.int8.onnx"
+    DEC="small-decoder.int8.onnx"
+    TOK="small-tokens.txt"
+    ;;
+  *)
+    echo "Unsupported MODEL_PRESET: $MODEL_PRESET (use whisper-tiny, whisper-base, or whisper-small)" >&2
+    exit 1
+    ;;
+esac
+
+MODEL_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/${ARCHIVE_NAME}"
+MODEL_ARCHIVE="${TMP_DIR}/${ARCHIVE_NAME}"
+
+echo "[2/4] Downloading model archive (${MODEL_PRESET})..."
+curl -fL --retry 3 -o "$MODEL_ARCHIVE" "$MODEL_URL"
+
+if [[ -n "${MODEL_SHA256:-}" ]]; then
+  echo "${MODEL_SHA256}  ${MODEL_ARCHIVE}" | sha256sum -c -
+fi
+
+echo "[3/4] Extracting quantized INT8 files to ${ASSET_DIR}..."
+tar -xjf "$MODEL_ARCHIVE" -C "$TMP_DIR"
+rm -f "${ASSET_DIR}"/*.onnx "${ASSET_DIR}"/*.txt "${ASSET_DIR}"/model_manifest.json
+cp "${TMP_DIR}/${EXTRACT_FOLDER}/${ENC}" "${ASSET_DIR}/${ENC}"
+cp "${TMP_DIR}/${EXTRACT_FOLDER}/${DEC}" "${ASSET_DIR}/${DEC}"
+cp "${TMP_DIR}/${EXTRACT_FOLDER}/${TOK}" "${ASSET_DIR}/${TOK}"
+
+echo "[4/4] Writing model_manifest.json..."
+cat > "${ASSET_DIR}/model_manifest.json" <<EOF
+{
+  "type": "whisper",
+  "displayName": "Sherpa-ONNX ${MODEL_PRESET} (INT8)",
+  "encoder": "${ENC}",
+  "decoder": "${DEC}",
+  "tokens": "${TOK}",
+  "language": "hi",
+  "task": "transcribe",
+  "sampleRate": 16000,
+  "numThreads": 2
+}
+EOF
+
+echo "Done! Verify SHA-256 hashes of ${AAR_OUT} and ${ASSET_DIR} before release signing."
+ls -lh "$AAR_OUT" "$ASSET_DIR"
