@@ -42,7 +42,7 @@ jobs:
             ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
           fi
 
-      - name: Bundle Hindi Offline Voice Engine
+      - name: Download Sherpa Hindi Offline Engine
         run: |
           chmod +x scripts/fetch_sherpa_onnx.sh
           MODEL_PRESET=whisper-tiny bash scripts/fetch_sherpa_onnx.sh
@@ -50,11 +50,25 @@ jobs:
           test -f app/libs/sherpa-onnx-1.12.1.aar
           test -f app/src/main/assets/sherpa-onnx/model_manifest.json
 
-      - name: Verify Voice Model
+      - name: Install Sherpa Kotlin Bridge
+        run: |
+          mkdir -p app/src/main/java/com/businesssathi/app/platform/voice
+
+          cp app/src/sherpa/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt \
+             app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
+
+          test -f app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
+
+          rm -rf app/src/sherpa app/src/noSherpa
+
+          echo "Sherpa bridge installed successfully."
+
+      - name: Verify Offline Voice Files
         run: |
           ls -lh app/libs/
           ls -lh app/src/main/assets/sherpa-onnx/
-          echo "Bundled offline Hindi voice engine is ready."
+          grep -n "object SherpaOnnxBridge" \
+            app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -74,3 +88,4 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+          
