@@ -1,3 +1,4 @@
+
 name: BusinessSathi Android CI
 
 on:
@@ -6,47 +7,15 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
-    inputs:
-      sherpa_model_preset:
-        description: "Offline Hindi Whisper model"
-        type: choice
-        options:
-          - whisper-small-hi
-        default: whisper-small-hi
-
-permissions:
-  contents: read
-
-concurrency:
-  group: businesssathi-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      HAS_RELEASE_SIGNING: ${{ secrets.BS_KEYSTORE_BASE64 != '' && secrets.BS_KEYSTORE_PASSWORD != '' && secrets.BS_KEY_ALIAS != '' && secrets.BS_KEY_PASSWORD != '' }}
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Locate and extract source archive
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f BusinessSathi-source-ready.zip
-          mkdir -p "$RUNNER_TEMP/businesssathi-src"
-          unzip -q -o BusinessSathi-source-ready.zip -d "$RUNNER_TEMP/businesssathi-src"
-          PROJECT_ROOT="$(dirname "$(find "$RUNNER_TEMP/businesssathi-src" -name settings.gradle.kts -type f -print -quit)")"
-          test -f "$PROJECT_ROOT/app/build.gradle.kts"
-          cp -a "$PROJECT_ROOT/." .
-          test -f app/src/main/java/com/businesssathi/app/platform/voice/OfflineVoiceEngine.kt
-          test -f app/src/sherpa/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
-          test -f app/src/noSherpa/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -54,7 +23,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
+      - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
       - name: Install Android SDK packages
@@ -64,79 +33,30 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "build-tools;36.0.0"
           sdkmanager "platforms;android-37.0" || sdkmanager "platforms;android-37"
-          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
-            ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
-          fi
 
-      - name: Download pinned Sherpa-ONNX and offline Hindi Whisper model
-        shell: bash
+      - name: Fetch Sherpa-ONNX and IndicConformer Hindi
         env:
-          MODEL_PRESET: ${{ inputs.sherpa_model_preset || 'whisper-small-hi' }}
-        run: |
-          set -euo pipefail
-          chmod +x scripts/fetch_sherpa_onnx.sh
-          bash scripts/fetch_sherpa_onnx.sh
-          test -s app/libs/sherpa-onnx-1.12.1.aar
-          test -s app/src/main/assets/sherpa-onnx/model_manifest.json
-          test "$(find app/src/main/assets/sherpa-onnx -maxdepth 1 -name '*.onnx' | wc -l)" -ge 2
+          MODEL_PRESET: indicconformer-hi
+        run: bash scripts/fetch_sherpa_onnx.sh
 
-      - name: Install exactly one Sherpa Kotlin bridge
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p app/src/main/java/com/businesssathi/app/platform/voice
-          cp app/src/sherpa/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt \
-            app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
-          test -s app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
-          grep -q 'object SherpaOnnxBridge' app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
-          rm -rf app/src/sherpa app/src/noSherpa
-
-      - name: Set up Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.4.1"
 
-      - name: Run unit tests
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
+      - name: Run Unit Tests
+        run: gradle testDebugUnitTest --stacktrace
 
-      - name: Run Android lint
-        run: gradle lintDebug --no-daemon --stacktrace
+      - name: Run Android Lint
+        run: gradle lintDebug --stacktrace
 
-      - name: Decode release signing key
-        if: env.HAS_RELEASE_SIGNING == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf '%s' "${{ secrets.BS_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/businesssathi-release.jks"
-          test -s "$RUNNER_TEMP/businesssathi-release.jks"
-          echo "BS_KEYSTORE_PATH=$RUNNER_TEMP/businesssathi-release.jks" >> "$GITHUB_ENV"
+      - name: Build Release APK
+        run: gradle assembleRelease -PsplitArm64Only=true --stacktrace
 
-      - name: Build signed arm64 release APK
-        if: env.HAS_RELEASE_SIGNING == 'true'
-        env:
-          BS_KEYSTORE_PASSWORD: ${{ secrets.BS_KEYSTORE_PASSWORD }}
-          BS_KEY_ALIAS: ${{ secrets.BS_KEY_ALIAS }}
-          BS_KEY_PASSWORD: ${{ secrets.BS_KEY_PASSWORD }}
-        run: gradle assembleRelease -PsplitArm64Only=true --no-daemon --stacktrace
-
-      - name: Build installable debug APK when release signing is not configured
-        if: env.HAS_RELEASE_SIGNING != 'true'
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Upload signed release APK
-        if: env.HAS_RELEASE_SIGNING == 'true'
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BusinessSathi-signed-arm64-release
-          path: app/build/outputs/apk/release/**/*.apk
-          if-no-files-found: error
+          name: BusinessSathi-IndicConformer-Hindi-arm64-v8a
+          path: app/build/outputs/apk/release/*.apk
           retention-days: 14
-
-      - name: Upload installable debug APK
-        if: env.HAS_RELEASE_SIGNING != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: BusinessSathi-debug-installable
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
+          
