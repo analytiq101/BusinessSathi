@@ -13,6 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
+    defaults:
+      run:
+        working-directory: BusinessSathi
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,12 +31,17 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Android SDK packages
-        shell: bash
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "build-tools;36.0.0"
           sdkmanager "platforms;android-37.0" || sdkmanager "platforms;android-37"
+
+      - name: Verify project files
+        run: |
+          pwd
+          test -f scripts/fetch_sherpa_onnx.sh
+          test -f gradlew || test -f build.gradle
 
       - name: Fetch Sherpa-ONNX and IndicConformer Hindi
         env:
@@ -41,22 +50,35 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.4.1"
 
       - name: Run Unit Tests
-        run: gradle testDebugUnitTest --stacktrace
+        run: |
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew testDebugUnitTest --stacktrace
+          else
+            gradle testDebugUnitTest --stacktrace
+          fi
 
       - name: Run Android Lint
-        run: gradle lintDebug --stacktrace
+        run: |
+          if [ -f gradlew ]; then
+            ./gradlew lintDebug --stacktrace
+          else
+            gradle lintDebug --stacktrace
+          fi
 
       - name: Build Release APK
-        run: gradle assembleRelease -PsplitArm64Only=true --stacktrace
+        run: |
+          if [ -f gradlew ]; then
+            ./gradlew assembleRelease -PsplitArm64Only=true --stacktrace
+          else
+            gradle assembleRelease -PsplitArm64Only=true --stacktrace
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: BusinessSathi-IndicConformer-Hindi-arm64-v8a
-          path: app/build/outputs/apk/release/*.apk
+          path: BusinessSathi/app/build/outputs/apk/release/*.apk
           retention-days: 14
-          
