@@ -12,7 +12,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Extract BusinessSathi source
         run: |
@@ -20,27 +20,39 @@ jobs:
           cp -a BusinessSathi/. .
           test -f app/build.gradle.kts
 
-      - name: Set up Java
-        uses: actions/setup-java@v6
+      - name: Set up Java (JVM)
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
+      - name: Verify Java and JVM
+        run: |
+          java -version
+          javac -version
+          echo "JAVA_HOME=$JAVA_HOME"
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
 
       - name: Install Android SDK packages
         run: |
-          sdkmanager --install "platforms;android-37" "build-tools;36.0.0"
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Use Android API 36
+        run: |
+          sed -i 's/compileSdk = 37/compileSdk = 36/' app/build.gradle.kts
+          grep 'compileSdk =' app/build.gradle.kts
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.4.1'
 
-      - name: Build APK
+      - name: Run Unit Tests
+        run: gradle test
+
+      - name: Build Release APK
         run: gradle assembleRelease -PsplitArm64Only=true
 
       - name: Upload APK
@@ -48,4 +60,5 @@ jobs:
         with:
           name: BusinessSathi-APK
           path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
           retention-days: 14
