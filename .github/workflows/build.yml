@@ -35,11 +35,14 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install SDK 37 & Build Tools 36
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-37" "build-tools;36.0.0"
+          sdkmanager "build-tools;36.0.0"
+          sdkmanager "platforms;android-37.0" || sdkmanager "platforms;android-37"
 
       - name: Optional — Fetch Sherpa-ONNX AAR & Bundled Offline Model
         if: ${{ github.event.inputs.bundle_sherpa_onnx != 'false' }}
