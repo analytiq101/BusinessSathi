@@ -1,3 +1,4 @@
+YAML
 
 name: BusinessSathi Android CI
 
@@ -66,47 +67,43 @@ jobs:
 
           if [ -z "$PROJECT_DIR" ]; then
             echo "::error::Android project not found."
+
             find "$GITHUB_WORKSPACE" /tmp/businesssathi-source \
-              -maxdepth 6 -type f | head -200
+              -maxdepth 7 -type f | head -200
+
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Found project: $PROJECT_DIR"
+
+          echo "Android project found: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
+
+      # IMPORTANT: v4 and explicit packages prevent
+      # installation of the obsolete Android SDK tools package.
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept SDK licenses
-        shell: bash
-        run: |
-          set -euo pipefail
-          yes | sdkmanager --licenses || true
-
-      - name: Install Android SDK packages
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          sdkmanager \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Prepare Gradle
         shell: bash
         run: |
           set -euo pipefail
+
           cd "$PROJECT_DIR"
 
           if [ -f gradlew ]; then
             chmod +x gradlew
+            echo "Gradle wrapper found."
           else
             echo "Gradle wrapper missing."
+            echo "GRADLE_FALLBACK=true" >> "$GITHUB_ENV"
           fi
 
       - name: Set up fallback Gradle
-        if: ${{ !hashFiles('**/gradlew') }}
+        if: env.GRADLE_FALLBACK == 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -115,23 +112,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           cd "$PROJECT_DIR"
 
           SCRIPT="$(find . -type f \
             -name fetch_sherpa_onnx.sh \
+            -not -path './.git/*' \
             -print -quit)"
 
           if [ -n "$SCRIPT" ]; then
+            echo "Running $SCRIPT"
             bash "$SCRIPT"
           else
             echo "::warning::Sherpa ONNX fetch script not found."
             find . -iname '*sherpa*' -print || true
           fi
 
-      - name: Run tests
+      - name: Run unit tests
         shell: bash
         run: |
           set -euo pipefail
+
           cd "$PROJECT_DIR"
 
           if [ -f gradlew ]; then
@@ -140,10 +141,11 @@ jobs:
             gradle test --no-daemon
           fi
 
-      - name: Build APK
+      - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
+
           cd "$PROJECT_DIR"
 
           if [ -f gradlew ]; then
@@ -160,7 +162,7 @@ jobs:
           APK_DIR="$PROJECT_DIR/app/build/outputs/apk"
 
           if [ ! -d "$APK_DIR" ]; then
-            echo "::error::APK output directory missing."
+            echo "::error::APK directory not found."
             exit 1
           fi
 
