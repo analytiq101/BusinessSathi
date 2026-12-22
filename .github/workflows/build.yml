@@ -9,6 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -44,7 +45,25 @@ jobs:
           if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
             ln -s android-37.0 "$ANDROID_HOME/platforms/android-37"
           fi
-          ls -la "$ANDROID_HOME/platforms/"
+
+      - name: Prepare Sherpa voice bridge
+        run: |
+          mkdir -p app/src/main/java/com/businesssathi/app/platform/voice
+
+          if find app/libs -maxdepth 1 -type f -iname '*sherpa*.aar' 2>/dev/null | grep -q .; then
+            echo "Sherpa-ONNX AAR found. Using Sherpa implementation."
+            cp app/src/sherpa/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt \
+              app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
+          else
+            echo "No Sherpa-ONNX AAR found. Using Android speech fallback."
+            cp app/src/noSherpa/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt \
+              app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
+          fi
+
+          test -f app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
+
+          # The selected bridge now lives in the standard Kotlin source directory.
+          rm -rf app/src/sherpa app/src/noSherpa
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
