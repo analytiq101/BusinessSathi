@@ -1,3 +1,4 @@
+
 name: BusinessSathi APK Builder
 
 on:
@@ -51,22 +52,18 @@ jobs:
           mkdir -p app/src/main/java/com/businesssathi/app/platform/voice
 
           if find app/libs -maxdepth 1 -type f -iname '*sherpa*.aar' 2>/dev/null | grep -q .; then
-            echo "Sherpa-ONNX AAR found. Using Sherpa implementation."
             cp app/src/sherpa/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt \
               app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
           else
-            echo "No Sherpa-ONNX AAR found. Using Android speech fallback."
             cp app/src/noSherpa/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt \
               app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
           fi
 
           test -f app/src/main/java/com/businesssathi/app/platform/voice/SherpaOnnxBridge.kt
-
-          # The selected bridge now lives in the standard Kotlin source directory.
           rm -rf app/src/sherpa app/src/noSherpa
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.4.1'
 
@@ -77,9 +74,10 @@ jobs:
         run: gradle assembleRelease -PsplitArm64Only=true --no-daemon
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: BusinessSathi-APK
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
+          
