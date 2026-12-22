@@ -8,13 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       sherpa_model_preset:
-        description: "Offline Whisper model size"
+        description: "Offline Hindi Whisper model"
         type: choice
         options:
-          - whisper-small
-          - whisper-base
-          - whisper-tiny
-        default: whisper-small
+          - whisper-small-hi
+        default: whisper-small-hi
 
 permissions:
   contents: read
@@ -73,7 +71,7 @@ jobs:
       - name: Download pinned Sherpa-ONNX and offline Hindi Whisper model
         shell: bash
         env:
-          MODEL_PRESET: ${{ inputs.sherpa_model_preset || 'whisper-small' }}
+          MODEL_PRESET: ${{ inputs.sherpa_model_preset || 'whisper-small-hi' }}
         run: |
           set -euo pipefail
           chmod +x scripts/fetch_sherpa_onnx.sh
@@ -142,4 +140,3 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-          
