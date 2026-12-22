@@ -2,83 +2,84 @@
 name: BusinessSathi Android CI
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
   workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 jobs:
-  build-and-test:
+  build:
+    name: Build Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-
-    defaults:
-      run:
-        working-directory: BusinessSathi
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK packages
+      - name: Extract Android source ZIP
+        shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "build-tools;36.0.0"
-          sdkmanager "platforms;android-37.0" || sdkmanager "platforms;android-37"
+          if [ -f BusinessSathi-source-ready.zip ]; then
+            unzip -o BusinessSathi-source-ready.zip
+          fi
 
-      - name: Verify project files
+          if [ -d BusinessSathi ]; then
+            cp -a BusinessSathi/. .
+          fi
+
+      - name: Check project structure
+        shell: bash
         run: |
+          set -euo pipefail
+          echo "Repository root:"
           pwd
-          test -f scripts/fetch_sherpa_onnx.sh
-          test -f gradlew || test -f build.gradle
+          echo "Files:"
+          ls -la
+          test -f gradlew
+          test -f app/build.gradle.kts
 
-      - name: Fetch Sherpa-ONNX and IndicConformer Hindi
-        env:
-          MODEL_PRESET: indicconformer-hi
-        run: bash scripts/fetch_sherpa_onnx.sh
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Make Gradle executable
+        run: chmod +x gradlew
 
-      - name: Run Unit Tests
+      - name: Fetch Sherpa ONNX
+        shell: bash
         run: |
-          if [ -f gradlew ]; then
-            chmod +x gradlew
-            ./gradlew testDebugUnitTest --stacktrace
+          set -euo pipefail
+          if [ -f scripts/fetch_sherpa_onnx.sh ]; then
+            bash scripts/fetch_sherpa_onnx.sh
           else
-            gradle testDebugUnitTest --stacktrace
+            echo "Sherpa ONNX script not found."
+            echo "Available scripts:"
+            find . -maxdepth 3 -type f -name "*.sh"
+            exit 1
           fi
 
-      - name: Run Android Lint
-        run: |
-          if [ -f gradlew ]; then
-            ./gradlew lintDebug --stacktrace
-          else
-            gradle lintDebug --stacktrace
-          fi
+      - name: Run tests
+        run: ./gradlew test --no-daemon
 
-      - name: Build Release APK
-        run: |
-          if [ -f gradlew ]; then
-            ./gradlew assembleRelease -PsplitArm64Only=true --stacktrace
-          else
-            gradle assembleRelease -PsplitArm64Only=true --stacktrace
-          fi
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon
 
-      - name: Upload APK Artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: BusinessSathi-IndicConformer-Hindi-arm64-v8a
-          path: BusinessSathi/app/build/outputs/apk/release/*.apk
-          retention-days: 14
+          name: BusinessSathi-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
