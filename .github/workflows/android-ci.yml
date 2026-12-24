@@ -1,4 +1,3 @@
-
 name: BusinessSathi Android CI
 
 on:
@@ -17,28 +16,44 @@ jobs:
   build:
     name: Build BusinessSathi APK
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
+          problem-matcher: true
 
       - name: Extract source ZIP
         shell: bash
         run: |
           set -euo pipefail
 
+          rm -rf /tmp/businesssathi-source
           mkdir -p /tmp/businesssathi-source
 
-          if [ -f BusinessSathi-source-ready.zip ]; then
-            unzip -oq BusinessSathi-source-ready.zip \
-              -d /tmp/businesssathi-source
+          ZIP_FILE=""
+          for candidate in \
+            BusinessSathi-mlkit-ready_2.zip \
+            BusinessSathi-mlkit-ready.zip \
+            BusinessSathi-source-ready-fixed.zip \
+            BusinessSathi-source-ready.zip; do
+            if [ -f "$candidate" ]; then
+              ZIP_FILE="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Extracting $ZIP_FILE..."
+            unzip -oq "$ZIP_FILE" -d /tmp/businesssathi-source
+          else
+            echo "No BusinessSathi ZIP found in repo root; using checked-out files directly."
           fi
 
       - name: Find Android project
@@ -57,7 +72,7 @@ jobs:
               break
             fi
           done < <(
-            find "$GITHUB_WORKSPACE" /tmp/businesssathi-source \
+            find /tmp/businesssathi-source "$GITHUB_WORKSPACE" \
               -type d \( -name .git -o -name .gradle \) -prune \
               -o -type f \
               \( -name settings.gradle.kts -o \
@@ -79,8 +94,20 @@ jobs:
         with:
           packages: platform-tools
 
+      - name: Install Android SDK platform and build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "build-tools;36.0.0"
+          sdkmanager "platforms;android-37.0" || sdkmanager "platforms;android-37"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -n "$SDK_ROOT" ] && [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
+            ln -s android-37.0 "$SDK_ROOT/platforms/android-37"
+          fi
+
       - name: Set up Gradle 9.4.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.4.1'
 
@@ -93,46 +120,26 @@ jobs:
           gradle --version
           sdkmanager --list_installed
 
-      - name: Fetch Sherpa ONNX
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          cd "$PROJECT_DIR"
-
-          SCRIPT="$(find . -type f \
-            -name fetch_sherpa_onnx.sh \
-            -not -path './.git/*' \
-            -print -quit)"
-
-          if [ -n "$SCRIPT" ]; then
-            echo "Running $SCRIPT"
-            bash "$SCRIPT"
-          else
-            echo "::warning::Sherpa ONNX fetch script not found."
-            find . -iname '*sherpa*' -print || true
-          fi
-
       - name: Run unit tests
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle test --no-daemon
+          gradle testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
           cd "$PROJECT_DIR"
-          gradle assembleDebug --no-daemon
+          gradle assembleDebug --no-daemon --stacktrace
 
       - name: Verify APK
         shell: bash
         run: |
           set -euo pipefail
 
-          APK_DIR="$PROJECT_DIR/app/build/outputs/apk"
+          APK_DIR="$PROJECT_DIR/app/build/outputs/apk/debug"
 
           if [ ! -d "$APK_DIR" ]; then
             echo "::error::APK output directory missing."
@@ -147,9 +154,10 @@ jobs:
           }
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: BusinessSathi-debug-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/**/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+          
